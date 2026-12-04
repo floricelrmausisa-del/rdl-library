@@ -10,7 +10,7 @@ const ART='<svg class="art" viewBox="0 0 240 110" fill="none" stroke="currentCol
 /* ---------- state ---------- */
 const S={leads:new Map(),companies:new Map(),tab:'leads',q:'',fSrc:'',fVer:'',fCo:'',fPapers:false,sort:'name',leadQ:'',coQ:'',openCo:null,
   signedOut:true,me:null,canWrite:true,mode:'loading'};
-let sb=null;
+let remote=false;
 
 /* ---------- theme ---------- */
 const effTheme=()=>document.documentElement.dataset.theme||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');
@@ -29,36 +29,29 @@ const fmtDate=t=>t?new Date(t).toLocaleDateString(undefined,{year:'numeric',mont
 function toast(msg){const t=document.createElement('div');t.className='toast';t.textContent=msg;document.body.append(t);setTimeout(()=>t.remove(),3200)}
 const leadsArr=()=>[...S.leads.entries()].map(([id,d])=>({id,...d}));
 
-/* ---------- storage: Supabase when configured, otherwise this browser ---------- */
+/* ---------- storage: the team database on Vercel, or this browser in demo mode ---------- */
 function localLoad(){try{const j=JSON.parse(LS.get('rdl-data')||'{}');S.leads=new Map(Object.entries(j.leads||{}));S.companies=new Map(Object.entries(j.companies||{}))}catch(e){}}
 function localSave(){LS.set('rdl-data',JSON.stringify({leads:Object.fromEntries(S.leads),companies:Object.fromEntries(S.companies)}))}
-const iso=t=>t?new Date(t).toISOString():null, ms=t=>t?Date.parse(t):null;
-function toRow(coll,id,d){
-  if(coll==='companies')return {id,name:d.name,website:d.website||null,industry:d.industry||null,location:d.location||null,notes:d.notes||null,updated_at:iso(d.updatedAt||Date.now())};
-  return {id,name:d.name,title:d.title||null,company:d.company||null,snippet:d.snippet||null,source:d.source||null,papers:d.papers||[],verified:!!d.verified,verified_by:d.verifiedBy||null,verified_at:iso(d.verifiedAt),created_at:iso(d.createdAt||Date.now()),updated_at:iso(d.updatedAt||Date.now())};
+async function api(method,url,body){
+  const r=await fetch(url,{method,headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined,credentials:'same-origin'});
+  let j={};try{j=await r.json()}catch(e){}
+  if(r.status===401&&url!=='/api/session'){S.signedOut=true;S.me=null;render();toast('Please log in again')}
+  if(!r.ok){const e=new Error(j.message||j.error||('Error '+r.status));e.status=r.status;throw e}
+  return j;
 }
-function fromRow(coll,r){
-  if(coll==='companies')return {name:r.name,website:r.website||'',industry:r.industry||'',location:r.location||'',notes:r.notes||'',updatedAt:ms(r.updated_at)};
-  return {name:r.name,title:r.title||'',company:r.company||'',snippet:r.snippet||'',source:r.source||'',papers:r.papers||[],verified:!!r.verified,verifiedBy:r.verified_by,verifiedAt:ms(r.verified_at),createdAt:ms(r.created_at),updatedAt:ms(r.updated_at)};
-}
-async function put(coll,id,data){
+async function saveMany(coll,rows){
   const map=coll==='leads'?S.leads:S.companies;
-  if(sb){const {error}=await sb.from(coll).upsert(toRow(coll,id,data));if(error)throw error}
-  map.set(id,data);if(!sb)localSave();render();
+  if(remote)for(let i=0;i<rows.length;i+=200)await api('POST','/api/data',{coll,rows:rows.slice(i,i+200).map(([id,data])=>({id,data}))});
+  for(const [id,data] of rows)map.set(id,data);if(!remote)localSave();render();
 }
+const put=(coll,id,data)=>saveMany(coll,[[id,data]]);
 async function del(coll,id){
   const map=coll==='leads'?S.leads:S.companies;
-  if(sb){const {error}=await sb.from(coll).delete().eq('id',id);if(error)throw error}
-  map.delete(id);if(!sb)localSave();render();
+  if(remote)await api('DELETE','/api/data?coll='+coll+'&id='+encodeURIComponent(id));
+  map.delete(id);if(!remote)localSave();render();
 }
-async function loadAll(){
-  for(const coll of ['leads','companies']){
-    const rows=[];for(let from=0;;from+=1000){const {data,error}=await sb.from(coll).select('*').range(from,from+999);if(error)throw error;rows.push(...data);if(data.length<1000)break}
-    const m=new Map(rows.map(r=>[r.id,fromRow(coll,r)]));if(coll==='leads')S.leads=m;else S.companies=m;
-  }
-}
-let reloadT=null;const scheduleReload=()=>{clearTimeout(reloadT);reloadT=setTimeout(()=>loadAll().then(render).catch(()=>{}),400)};
-function fail(e){console.error(e);toast('Could not save'+(e&&e.message?': '+e.message:'. Please try again.'))}
+async function loadAll(){const j=await api('GET','/api/data');S.leads=new Map(Object.entries(j.leads||{}));S.companies=new Map(Object.entries(j.companies||{}))}
+function fail(e){console.error(e);if(e&&e.status===401)return;toast('Could not save'+(e&&e.message?': '+e.message:'. Please try again.'))}
 const newId=()=>(crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2,10));
 
 /* ---------- derived ---------- */
@@ -75,17 +68,17 @@ function render(){
   $('#auth').textContent=S.signedOut?'Log in':'Log out';
   $('#who').textContent=S.signedOut?'':(S.me||'');
   const app=$('#app');
-  if(S.signedOut){app.innerHTML=gate();if($('#login'))$('#login').onclick=login;const f=$('#loginForm');if(f)f.onsubmit=doLogin;return}
+  if(S.signedOut){app.innerHTML=gate();if($('#login'))$('#login').onclick=login;const f=$('#loginForm');if(f){f.onsubmit=doLogin;const n=$('#lg-name');if(n&&!n.value)n.focus()}return}
   if(S.mode==='loading'){app.innerHTML='<p class="muted">Loading leads…</p>';return}
   app.innerHTML=S.tab==='search'?viewSearch():S.tab==='companies'?viewCompanies():viewLeads();
   bindView();
 }
 function gate(){
-  if(!sb)return `<div class="gate"><div class="card">${ART}<h1>RDL Library</h1><p class="muted" style="margin:0">Leads, papers and companies for the team, in one place.</p><button class="btn primary" id="login">Log in</button><p class="note" style="margin:0">Demo mode: no database is connected yet, so data is saved in this browser only.</p></div></div>`;
-  return `<div class="gate"><form class="card" id="loginForm">${ART}<h1>RDL Library</h1><p class="muted" style="margin:0">Log in with your team account.</p>
-  <label class="f">Email<input type="email" id="lg-email" autocomplete="username" required style="width:100%;border:1px solid var(--line2);background:var(--panel);border-radius:10px;padding:9px 12px;font-size:16px"></label>
-  <label class="f">Password<input type="password" id="lg-pass" autocomplete="current-password" required style="width:100%;border:1px solid var(--line2);background:var(--panel);border-radius:10px;padding:9px 12px;font-size:16px"></label>
-  <button class="btn primary" id="lg-go">Log in</button><p class="note" id="lg-msg" style="margin:0">Accounts are created by the library admin.</p></form></div>`}
+  if(!remote)return `<div class="gate"><div class="card">${ART}<h1>RDL Library</h1><p class="muted" style="margin:0">Leads, papers and companies for the team, in one place.</p><button class="btn primary" id="login">Log in</button><p class="note" style="margin:0">Demo mode: no database is connected yet, so data is saved in this browser only.</p></div></div>`;
+  return `<div class="gate"><form class="card" id="loginForm">${ART}<h1>RDL Library</h1><p class="muted" style="margin:0">Enter your name and the team password.</p>
+  <label class="f">Your name<input type="text" id="lg-name" autocomplete="name" required maxlength="80" value="${esc(LS.get('rdl-name')||'')}" style="width:100%;border:1px solid var(--line2);background:var(--panel);border-radius:10px;padding:9px 12px;font-size:16px"></label>
+  <label class="f">Team password<input type="password" id="lg-pass" autocomplete="current-password" required style="width:100%;border:1px solid var(--line2);background:var(--panel);border-radius:10px;padding:9px 12px;font-size:16px"></label>
+  <button class="btn primary" id="lg-go">Log in</button><p class="note" id="lg-msg" style="margin:0">Your name is shown when you mark a lead as verified.</p></form></div>`}
 
 function figs(ls){
   const v=ls.filter(l=>l.verified).length,p=ls.reduce((a,l)=>a+(l.papers||[]).length,0),c=new Set(ls.map(l=>norm(l.company)).filter(Boolean)).size;
@@ -109,7 +102,7 @@ function viewLeads(){
   ${figs(all)}
   ${all.length?`<div class="tools"><input class="grow" type="search" id="leadQ" placeholder="Filter by name, title or company" value="${esc(S.leadQ)}" aria-label="Filter leads"><select id="sort" style="width:auto" aria-label="Sort">${sortOpts()}</select></div>
   ${ls.length?leadTable(ls):'<div class="card empty"><h3>No matches</h3><p>Try a different name or company, or use Lead search for more filters.</p></div>'}`:emptyLeads()}
-  ${S.mode==='local'?'<p class="note">Demo mode: saved in this browser only. Connect Supabase to share the library with your team.</p>':''}`;
+  ${S.mode==='local'?'<p class="note">Demo mode: saved in this browser only. Connect a database on Vercel to share the library with your team.</p>':''}`;
 }
 const sortOpts=()=>[['name','Name A–Z'],['company','Company A–Z'],['newest','Newest first'],['verified','Verified first'],['papers','Most papers']].map(([v,t])=>`<option value="${v}"${S.sort===v?' selected':''}>${t}</option>`).join('');
 function sorter(k){const by=(f)=>(a,b)=>String(f(a)||'').localeCompare(String(f(b)||''));
@@ -197,12 +190,14 @@ document.addEventListener('click',e=>{
 });
 function go(tab){S.tab=tab;if(tab!=='companies')S.openCo=null;if(location.hash!=='#'+tab)history.replaceState(null,'','#'+tab);render();scrollTo(0,0)}
 addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(['leads','search','companies'].includes(h)&&h!==S.tab)go(h)});
-$('#auth').onclick=async()=>{if(S.signedOut){if(!sb)login();else{const e=$('#lg-email');if(e)e.focus()}return}
-  if(sb){await sb.auth.signOut();S.leads=new Map();S.companies=new Map()}else LS.set('rdl-signed-out','1');S.signedOut=true;S.me=null;render();toast('Logged out')};
+$('#auth').onclick=async()=>{if(S.signedOut){if(!remote)login();else{const e=$('#lg-pass');if(e)e.focus()}return}
+  if(remote){try{await api('DELETE','/api/session')}catch(e){}S.leads=new Map();S.companies=new Map()}else LS.set('rdl-signed-out','1');S.signedOut=true;S.me=null;render();toast('Logged out')};
 function login(){S.signedOut=false;LS.set('rdl-signed-out','0');S.mode='local';localLoad();render()}
 async function doLogin(e){e.preventDefault();const btn=$('#lg-go'),msg=$('#lg-msg');btn.disabled=true;msg.textContent='Logging in…';
-  const {error}=await sb.auth.signInWithPassword({email:$('#lg-email').value.trim(),password:$('#lg-pass').value});
-  if(error){btn.disabled=false;msg.textContent=error.message||'Could not log in.'}}
+  const name=$('#lg-name').value.trim();
+  try{const j=await api('POST','/api/session',{name,password:$('#lg-pass').value});LS.set('rdl-name',name);await signedIn(j.name)}
+  catch(err){btn.disabled=false;msg.textContent=err.message||'Could not log in.'}}
+async function signedIn(name){S.signedOut=false;S.me=name;S.mode='loading';render();try{await loadAll()}catch(e){if(e.status!==401)toast('Could not load the library: '+e.message)}S.mode='ok';render()}
 
 async function toggleVerified(id){
   const l=S.leads.get(id);if(!l||!S.canWrite)return;
@@ -310,8 +305,8 @@ function importPreview(text,kind,fname){
   const goBtn=o.querySelector('#go');if(goBtn)goBtn.onclick=async()=>{goBtn.disabled=true;o.querySelector('[data-close]').disabled=true;
     const prog=o.querySelector('#prog');let done=0,failed=0;const total=leads.length+uniqCos.length;
     const idx=new Map();for(const l of leadsArr()){if(l.source)idx.set('s:'+norm(l.source),l.id);idx.set('n:'+norm(l.name)+'|'+norm(l.company),l.id)}
-    const jobs=[];
-    for(const c of uniqCos){const id=slug(c.name);const prev=S.companies.get(id)||{};const n={...prev,name:c.name,updatedAt:Date.now()};for(const k of ['website','industry','location','notes'])if(c[k])n[k]=c[k];jobs.push(['companies',id,n])}
+    const coJobs=[];
+    for(const c of uniqCos){const id=slug(c.name);const prev=S.companies.get(id)||{};const n={...prev,name:c.name,updatedAt:Date.now()};for(const k of ['website','industry','location','notes'])if(c[k])n[k]=c[k];coJobs.push([id,n])}
     const seen=new Map();
     for(const l of leads){const key1=l.source?'s:'+norm(l.source):null,key2='n:'+norm(l.name)+'|'+norm(l.company);
       let id=(key1&&idx.get(key1))||idx.get(key2);const fresh=!id;if(!id)id=newId();if(key1)idx.set(key1,id);idx.set(key2,id);
@@ -321,10 +316,9 @@ function importPreview(text,kind,fname){
       if(l.verified&&!prev.verified){n.verified=true;n.verifiedBy=S.me||null;n.verifiedAt=Date.now()}else if(n.verified===undefined)n.verified=false;
       if(fresh&&!prev.createdAt)n.createdAt=Date.now();
       seen.set(id,n)}
-    for(const [id,n] of seen)jobs.push(['leads',id,n]);
-    const step=async()=>{while(jobs.length){const [c,id,n]=jobs.shift();try{await put(c,id,n)}catch(e){failed++;if(failed===1)fail(e)}done++;prog.textContent=`Saving ${done} of ${total}…`}};
-    await Promise.all([step(),step(),step(),step()]);
-    close();toast(failed?`Imported with ${failed} row${failed===1?'':'s'} not saved`:`Imported ${seen.size} lead${seen.size===1?'':'s'}${uniqCos.length?` and ${uniqCos.length} compan${uniqCos.length===1?'y':'ies'}`:''}`)};
+    prog.textContent=`Saving ${total} rows…`;
+    try{if(coJobs.length)await saveMany('companies',coJobs);if(seen.size)await saveMany('leads',[...seen])}catch(e){failed=total;fail(e)}
+    close();if(failed)return;toast('Imported '+[seen.size?`${seen.size} lead${seen.size===1?'':'s'}`:'',uniqCos.length?`${uniqCos.length} compan${uniqCos.length===1?'y':'ies'}`:''].filter(Boolean).join(' and '))};
 }
 document.addEventListener('dragover',e=>{if(!S.signedOut&&S.canWrite&&e.dataTransfer?.types?.includes('Files'))e.preventDefault()});
 document.addEventListener('drop',e=>{const f=e.dataTransfer?.files?.[0];if(!f||S.signedOut||!S.canWrite)return;e.preventDefault();if(/\.csv$|\.tsv$|text\/csv/i.test(f.name+f.type))readFile(f,S.tab==='companies'?'companies':'leads');else toast('Drop a .csv file')});
@@ -333,17 +327,13 @@ document.addEventListener('drop',e=>{const f=e.dataTransfer?.files?.[0];if(!f||S
 const h=location.hash.slice(1);if(['leads','search','companies'].includes(h))S.tab=h;
 render();
 (async()=>{
-  let cfg={};try{const r=await fetch('/api/config');if(r.ok)cfg=await r.json()}catch(e){}
-  if(cfg.supabaseUrl&&cfg.supabaseAnonKey&&window.supabase){
-    sb=window.supabase.createClient(cfg.supabaseUrl,cfg.supabaseAnonKey);
-    const onSession=async session=>{
-      if(!session){S.signedOut=true;S.me=null;S.mode='ok';render();return}
-      const first=S.signedOut;S.signedOut=false;S.me=session.user.email;
-      if(first){S.mode='loading';render();try{await loadAll()}catch(e){toast('Could not load the library: '+(e.message||e))}S.mode='ok';render()}
-    };
-    const {data}=await sb.auth.getSession();await onSession(data.session);
-    sb.auth.onAuthStateChange((_ev,session)=>{setTimeout(()=>onSession(session),0)});
-    sb.channel('rdl').on('postgres_changes',{event:'*',schema:'public',table:'leads'},scheduleReload).on('postgres_changes',{event:'*',schema:'public',table:'companies'},scheduleReload).subscribe();
+  let s=null;try{const r=await fetch('/api/session',{credentials:'same-origin'});if(r.ok)s=await r.json()}catch(e){}
+  if(s&&s.configured){
+    remote=true;
+    if(s.name)await signedIn(s.name);else{S.signedOut=true;S.mode='ok';render()}
+    // pick up teammates' changes when coming back to the tab, and every minute while open
+    const refresh=()=>{const ae=document.activeElement;if(remote&&!S.signedOut&&document.visibilityState==='visible'&&!document.querySelector('.overlay')&&!(ae&&/INPUT|TEXTAREA|SELECT/.test(ae.tagName)))loadAll().then(render).catch(()=>{})};
+    document.addEventListener('visibilitychange',refresh);setInterval(refresh,60000);
   }else{
     S.signedOut=LS.get('rdl-signed-out')==='1';S.mode='local';localLoad();render();
   }

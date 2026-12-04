@@ -6,28 +6,33 @@ A dashboard for research leads: who they are, where we found them (LinkedIn, X, 
 - **Lead search**: searches every field, with filters for source, verified status, company and "has papers".
 - **Companies**: leads grouped by company, plus company details (website, industry, location, notes).
 - **CSV import** on Leads and Companies. Columns are matched by name; a Papers cell can hold several links separated by spaces, `;` or `|`. Re-importing updates existing leads (same source link, or same name and company) and merges their papers.
-- Left sidebar navigation, dark/light mode, email + password login.
+- Left sidebar navigation, dark/light mode, and login with one shared team password.
 
-Plain HTML, CSS and JavaScript in `public/` (no build step), one Vercel function in `api/config.js`, and Supabase for login and the database.
+## How it's built
 
-## Setup
+- `public/`: the app itself, plain HTML, CSS and JavaScript (no build step).
+- `api/session.js`: log in (your name + the team password), log out, and "who am I". Sessions are signed, HttpOnly cookies that last 30 days.
+- `api/data.js`: read all leads and companies, save rows, delete a row. Every call requires a logged-in session.
+- Database: Postgres on Vercel (Neon). The app creates its one table, `rdl_items`, by itself on first use.
 
-### 1. Supabase (login + database, free tier is enough)
-1. Create a project at https://supabase.com/dashboard.
-2. **SQL Editor → New query**: paste `supabase/schema.sql` and run it.
-3. **Authentication → Sign In / Providers**: turn **off** "Allow new users to sign up" so only people you invite get in.
-4. **Authentication → Users → Add user**: create an account (email + password) for each teammate.
-5. **Project Settings → API**: copy the **Project URL** and the **anon public** key.
+## Deploy on Vercel
 
-### 2. Vercel
-1. https://vercel.com/new → import this GitHub repository. Framework preset: **Other**. No build command.
-2. **Environment Variables**: add `SUPABASE_URL` and `SUPABASE_ANON_KEY` with the values from step 1.5.
-3. Deploy. Every push to `main` redeploys automatically.
+1. Go to https://vercel.com/new and import this GitHub repository. Framework preset: **Other**. Leave the build command empty.
+2. Add a database: in the Vercel project, open **Storage → Create Database → Neon (Postgres)** and connect it to this project. This adds `DATABASE_URL` for you.
+3. Under **Settings → Environment Variables**, add:
+   - `APP_PASSWORD`: the password your team will use to log in.
+   - `SESSION_SECRET` (optional but recommended): any long random string. Changing it logs everyone out.
+4. Redeploy (**Deployments → ⋯ → Redeploy**) so the new variables take effect. Every push to `main` deploys again automatically.
 
-Without those two variables the app runs in **demo mode**: no real login, and data is saved in the visitor's browser only.
+Without `DATABASE_URL` and `APP_PASSWORD` the app runs in **demo mode**: no real login, and data is saved in the visitor's browser only.
+
+To change the team password, edit `APP_PASSWORD` and redeploy. People who are already logged in stay logged in until they log out or their 30 days run out, unless you also change `SESSION_SECRET`.
 
 ## Local development
+
 ```
-npm i -g vercel
-vercel dev
+npm install
+npx vercel link       # connect to the Vercel project
+npx vercel env pull   # copy its environment variables into .env.local
+npx vercel dev
 ```
