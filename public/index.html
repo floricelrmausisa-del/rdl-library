@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>RDL Library</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<div class="shell">
+<main class="main" id="app"><p class="muted">Loading RDL Library…</p></main>
+<aside class="side">
+  <a class="brand" href="#leads" aria-label="RDL Library home">
+    <svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="4" width="5" height="20" rx="1"/><rect x="10" y="7" width="5" height="17" rx="1"/><path d="M18 9.5l4.2-1.4 4 15-4.2 1.4z"/><path d="M3 9h5M10 12h5"/></svg>
+    RDL Library
+  </a>
+  <nav aria-label="Main">
+    <button class="tab" data-tab="leads"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><path d="M16 4.8a3.4 3.4 0 0 1 0 6.4M18 14.8c2 .7 3.2 2.5 3.6 5.2"/></svg>Leads</button>
+    <button class="tab" data-tab="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg>Lead search</button>
+    <button class="tab" data-tab="companies"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 21h18M5 21V5l8-2v18M13 9h6v12"/><path d="M8 8h2M8 12h2M8 16h2M16 13h1M16 17h1"/></svg>Companies</button>
+  </nav>
+  <div class="side-foot">
+    <div class="side-row"><span class="lbl">Appearance</span><button class="icon-btn" id="theme" aria-label="Switch dark or light mode" title="Dark / light"></button></div>
+    <span class="who" id="who"></span>
+    <button class="btn small" id="auth">Log out</button>
+  </div>
+</aside>
+</div>
+<input type="file" id="file" accept=".csv,text/csv" hidden>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

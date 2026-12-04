@@ -1,0 +1,9 @@
+{
+  "name": "rdl-library",
+  "version": "1.0.0",
+  "private": true,
+  "description": "RDL Library: research leads, papers and companies dashboard",
+  "scripts": {
+    "dev": "vercel dev"
+  }
+}
