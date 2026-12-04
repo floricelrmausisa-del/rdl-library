@@ -113,7 +113,7 @@ function sorter(k){const by=(f)=>(a,b)=>String(f(a)||'').localeCompare(String(f(
   return by(x=>x.name)}
 
 function hl(text,q){text=String(text||'');if(!q)return esc(text);const i=text.toLowerCase().indexOf(q);if(i<0)return esc(text);return esc(text.slice(0,i))+'<mark>'+esc(text.slice(i,i+q.length))+'</mark>'+esc(text.slice(i+q.length))}
-function viewSearch(){
+function viewLibSearch(){
   const all=leadsArr();const q=norm(S.q);
   let ls=all.filter(l=>{
     if(q&&![l.name,l.title,l.company,l.snippet,l.source,...(l.papers||[]).flatMap(p=>[p.url,p.label])].some(v=>norm(v).includes(q)))return false;
@@ -122,7 +122,7 @@ function viewSearch(){
     if(S.fCo&&slug(l.company)!==S.fCo)return false;
     if(S.fPapers&&!(l.papers||[]).length)return false;return true}).sort(sorter(S.sort));
   const cos=companies().filter(c=>c.leads.length);
-  return `<div class="head"><div><h1>Lead search</h1><p>Search names, titles, companies, profile snippets and paper links at once.</p></div></div>
+  return `
   <div class="tools"><input class="grow" type="search" id="q" placeholder="Try “reinforcement learning”, “Research Scientist” or an arXiv id" value="${esc(S.q)}" aria-label="Search leads" style="font-size:18px;padding:13px 16px"></div>
   <div class="filters">
    <select id="fSrc" aria-label="Source"><option value="">Any source</option>${['LinkedIn','X','arXiv','alphaXiv','Other'].map(s=>`<option${S.fSrc===s?' selected':''}>${s}</option>`).join('')}</select>
@@ -135,6 +135,99 @@ function viewSearch(){
   <div class="results">${ls.map(l=>`<article class="card res"><div><h3>${hl(l.name,q)}</h3><div class="meta">${hl(l.title,q)}${l.title&&l.company?' at ':''}${l.company?`<a href="#companies" data-co="${esc(slug(l.company))}">${hl(l.company,q)}</a>`:''}</div></div><div>${verCell(l)}</div>
    ${l.snippet?`<div class="snip full">${hl(l.snippet,q)}</div>`:''}
    <div class="row">${srcCell(l)}${(l.papers||[]).map(p=>{const u=safeUrl(p.url);return u?`<a href="${esc(u)}" target="_blank" rel="noopener">${hl(p.label||paperLabel(u),q)}</a>`:''}).join('')}${S.canWrite?`<button class="btn small" data-edit="${esc(l.id)}" style="margin-left:auto">Edit</button>`:''}</div></article>`).join('')||(all.length?'<div class="card empty"><h3>Nothing matches</h3><p>Loosen a filter or search for part of a name.</p></div>':emptyLeads())}</div>`;
+}
+
+
+/* ---------- Lead search on the web (same rules as RDL Signal Board) ---------- */
+const ROLE_SKIP=/\b(recruit\w*|talent|sourcer|hr|human resources|people (ops|operations|partner)|sales|account (executive|manager)|sdr|bdr|business development rep\w*|marketing|growth marketing|brand|communications?|pr|public relations|counsel|attorney|lawyer|paralegal|finance|accounting|accountant|controller|payroll|customer (support|success)|support (agent|specialist)|office|executive assistant|admin\w*|receptionist|designer|intern|student|investor relations)\b/i;
+const ROLE_CORE=/\b(human data|human[- ]in[- ]the[- ]loop|data ops|data operations|annotation|annotat\w*|label\w*|data quality|training data|data acquisition|data partnerships?|data sourcing|data strategy|data collection|evals?|evaluations?|benchmark\w*|model quality|rlhf|rlaif|post[- ]?training|fine[- ]?tuning|sft|preference data|red[- ]?team\w*|ai safety|trust (and|&) safety|alignment|ground truth|ai trainer\w*|expert network)\b/i;
+const ROLE_ADJ=/\b(machine learning|ml|ai|artificial intelligence|research scientist|researcher|applied scientist|research engineer|chief scientist|chief ai|cto|chief technology|foundation model\w*|llm|nlp|computer vision|perception|autonomy|robot\w*|model\w*|deep learning|data science|data scientist|head of research)\b/i;
+const ROLE_EXEC=/\b(ceo|chief executive|founder|co-?founder|president|coo|chief operating|vp engineering|head of engineering|vp of engineering|procurement|vendor management|sourcing manager|strategic sourcing|partnerships)\b/i;
+function seniority(t){
+  if(/\b(chief|c[etop]o|founder|co-?founder|president|owner|head|vp|vice president|svp|evp|director|gm|general manager)\b/i.test(t))return [1,'senior leader'];
+  if(/\b(lead|principal|staff|senior manager|manager|program manager|product manager)\b/i.test(t))return [.85,'lead or manager'];
+  if(/\b(senior|sr\.?)\b/i.test(t))return [.7,'senior individual contributor'];
+  if(/\b(junior|jr\.?|associate|assistant|coordinator|intern|trainee)\b/i.test(t))return [.45,'junior'];
+  return [.6,'individual contributor'];
+}
+// Role fit: how likely this person is to buy human data or evaluation work, from their title alone.
+function roleFit(t){
+  t=String(t||'');if(!t.trim())return null;
+  let pts,fn,lvl,skip=false;
+  if(ROLE_SKIP.test(t)&&!ROLE_CORE.test(t)){pts=0;skip=true;fn='does not buy data or eval services'}
+  else{const s=seniority(t);lvl=s[1];const m=s[0];
+    if(ROLE_CORE.test(t)){pts=Math.round(100*m);fn='works directly on human data, evals or training data'}
+    else if(ROLE_EXEC.test(t)){pts=Math.round((/procurement|vendor|sourcing/i.test(t)?65:70)*Math.max(m,.85));fn=/procurement|vendor|sourcing/i.test(t)?'runs vendor buying, not the technical need':'is a leader who signs off on vendors'}
+    else if(ROLE_ADJ.test(t)){pts=Math.round(75*m);fn='is on the AI or ML team that uses the data'}
+    else if(/\b(operations|ops)\b/i.test(t)){pts=Math.round(55*m);fn='runs operations, which can include data vendors, so confirm their scope'}
+    else{pts=Math.round(30*m);fn='is outside the AI and data teams'}}
+  const rating=skip?'Skip':pts>=75?'Strong':pts>=58?'Good':pts>=40?'Weak':'Skip';
+  const why=`${t.trim()} ${fn}${lvl?', '+lvl:''}.`;
+  return {rating,pts,why:why[0].toUpperCase()+why.slice(1)};
+}
+const W={role:'',company:'',scope:'linkedin',busy:false,msg:'',data:null,all:false};
+try{const d=JSON.parse(LS.get('rdl-ls-form')||'null');if(d){W.role=d.role||'';W.company=d.company||'';W.scope=d.scope==='web'?'web':'linkedin'}}catch(e){}
+const wsCompany=l=>(l.companyGiven&&W.data&&W.data.company)||l.company||'';
+const inLibrary=url=>{const u=norm(safeUrl(url));return u?leadsArr().find(l=>norm(safeUrl(l.source))===u):null};
+function viewWebSearch(){
+  const d=W.data,res=d?d.leads||[]:[],people=res.filter(l=>l.person!==false),shown=res.map((l,i)=>[l,i]).filter(([l])=>l.person!==false||W.all);
+  const cos=companies().map(c=>`<option value="${esc(c.name)}">`).join('');
+  const rows=shown.map(([l,i])=>{const R=roleFit(l.title||(d.skill?'':d.role)),lib=inLibrary(l.url),weak=!(l.roleMatch||d.skill);
+    return `<tr class="${weak?'weakmatch':''}"><td data-l="Role fit">${R?`<span class="rating r-${R.rating.toLowerCase()}" title="${esc(R.why)}">${R.rating}</span>`:'<span class="muted">–</span>'}</td>
+    <td data-l="Name"><span class="nm">${esc(l.name||'–')}</span></td><td data-l="Title">${esc(l.title||(l.name?'':l.pageTitle))}${weak?' <span class="muted" style="font-size:12px">(partial match)</span>':''}</td>
+    <td data-l="Company">${esc(wsCompany(l))||'<span class="muted">—</span>'}</td><td data-l="Snippet"><div class="snip" title="${esc(l.snippet)}">${esc(l.snippet)}</div></td>
+    <td data-l="Source">${safeUrl(l.url)?`<a class="src" href="${esc(safeUrl(l.url))}" target="_blank" rel="noopener"><span class="badge">${esc(BADGE[srcType(l.url)]||'↗')}</span>${esc(l.source)}</a>`:''}</td>
+    <td data-l="">${lib?`<button class="btn small" data-edit="${esc(lib.id)}" title="Already in Leads. Open it.">✓ In Leads</button>`:(S.canWrite&&l.person!==false?`<button class="btn small primary" data-wsadd="${i}">Add to Leads</button>`:'')}</td></tr>`}).join('');
+  const toAdd=people.filter(l=>!inLibrary(l.url)).length;
+  return `<form class="card lsform" id="wsForm" autocomplete="off">
+    <label class="f">Lead role keyword<input type="text" id="wsRole" required minlength="2" maxlength="80" placeholder="e.g. VP Engineering or Image Reasoning" value="${esc(W.role)}"></label>
+    <label class="f"><span>Company <span style="font-weight:400">· optional</span></span><input type="text" id="wsCo" list="wsCos" maxlength="80" placeholder="Any company, or e.g. Figure AI" value="${esc(W.company)}"><datalist id="wsCos">${cos}</datalist></label>
+    <label class="f">Search in<select id="wsScope"><option value="linkedin"${W.scope==='linkedin'?' selected':''}>LinkedIn profiles</option><option value="web"${W.scope==='web'?' selected':''}>People pages across the web</option></select></label>
+    <button class="btn accent" id="wsGo"${W.busy?' disabled':''}>${W.busy?'Searching…':'Search'}</button>
+    <p class="note full" style="margin:0">Without a company, the search looks at AI companies. A skill keyword is searched together with words like researcher and engineer, so you get the people working on it. Results whose title or snippet contains every word of the keyword are listed first.</p>
+  </form>
+  ${W.msg?`<div class="lsmsg" role="status">${esc(W.msg)}</div>`:''}
+  <section class="card" style="margin-top:16px" aria-live="polite">
+    <div class="lshead"><div><h2>Results ${d?`<span class="muted" style="font:500 14px Inter,sans-serif">· ${people.length} ${people.length===1?'person':'people'}${res.length-people.length?`, ${res.length-people.length} other page${res.length-people.length===1?'':'s'}${W.all?'':' hidden'}`:''}</span>`:''}</h2>
+      <p class="muted" style="margin:4px 0 0;font-size:13px">${d?esc(`Searched ${d.scope==='web'?'people pages across the web':'LinkedIn profiles'} for ${d.skill?'people working on ':''}“${d.role}”${d.company?` at “${d.company}”`:''} on ${new Date(d.searchedAt).toLocaleString()}${d.cached?' (saved result)':''}.${d.level==='plain'?' Plain keyword search (the free Serper plan does not allow search operators), so expect fewer exact matches.':d.level==='site'?' Simplified search (the free Serper plan limits search operators).':''}`):'Run a search to see people here.'}</p></div>
+      ${d?`<div class="tools" style="margin:0"><label class="chk" style="padding:6px 10px"><input type="checkbox" id="wsAll"${W.all?' checked':''}>Show pages without a person</label>${S.canWrite&&toAdd?`<button class="btn small" data-act="ws-add-all">Add all ${toAdd} to Leads</button>`:''}<button class="btn small" data-act="ws-copy">Copy for a spreadsheet</button></div>`:''}</div>
+    ${d?(rows?`<div class="scroll"><table class="stack lstbl"><thead><tr><th>Role fit</th><th>Name</th><th>Title</th><th>Company</th><th>Snippet</th><th>Source</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`
+      :`<div class="empty"><h3>No people found</h3><p>${res.length?`Only ${res.length} page${res.length===1?'':'s'} about the topic. Tick Show pages without a person to see them, or try a job title, a company, or the other search option.`:'Try a broader keyword, drop the company, or switch where to search.'}</p></div>`)
+      :`<div class="empty">${ART}<p>Enter a job title such as <b>VP Engineering</b>, or a skill or research area such as <b>Image Reasoning</b>. Role fit rates how likely each person is to need human data or evaluation work. Always confirm a lead on their profile before outreach.</p></div>`}
+  </section>`;
+}
+function viewSearch(){
+  const web=S.lsMode!=='library';
+  return `<div class="head"><div><h1>Lead search</h1><p>${web?'Find people to contact with a web search: LinkedIn profiles, or people pages across the web such as The Org and ZoomInfo. Add the ones you want to Leads.':'Search names, titles, companies, profile snippets and paper links in your saved leads.'}</p></div>
+  <div class="seg" role="tablist" aria-label="Where to search"><button role="tab" data-lsmode="web" aria-selected="${web}">Search the web</button><button role="tab" data-lsmode="library" aria-selected="${!web}">Search my leads</button></div></div>
+  ${web?viewWebSearch():viewLibSearch()}`;
+}
+function wsLead(l){const d=W.data;return {name:l.name||l.pageTitle||'Unknown',title:l.title||'',company:wsCompany(l),snippet:l.snippet||'',source:safeUrl(l.url)||l.url,papers:[],verified:false,foundBy:d?d.role+(d.company?' @ '+d.company:''):'',createdAt:Date.now(),updatedAt:Date.now()}}
+async function wsAdd(list){
+  const rows=list.filter(l=>!inLibrary(l.url)).map(l=>[newId(),wsLead(l)]);if(!rows.length)return;
+  try{await saveMany('leads',rows);toast(rows.length===1?`Added ${rows[0][1].name} to Leads`:`Added ${rows.length} people to Leads`)}catch(e){fail(e)}
+}
+async function wsSearch(e){
+  e.preventDefault();
+  W.role=$('#wsRole').value.trim();W.company=$('#wsCo').value.trim();W.scope=$('#wsScope').value==='web'?'web':'linkedin';
+  if(W.role.length<2){toast('Enter a lead role keyword, for example VP Engineering.');return}
+  LS.set('rdl-ls-form',JSON.stringify({role:W.role,company:W.company,scope:W.scope}));
+  if(!remote){W.msg='Lead search runs on the signed-in site, where the web search key is kept. Set up the database and team password in Vercel to use it.';render();return}
+  W.busy=true;W.msg='';render();
+  try{
+    const r=await fetch('/api/lead-search',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({role:W.role,company:W.company,scope:W.scope}),credentials:'same-origin',cache:'no-store'});
+    const d=await r.json().catch(()=>({}));
+    if(r.status===401){S.signedOut=true;S.me=null;toast('Please log in again')}
+    else if(!r.ok||d.error)W.msg=d.error||'Search failed.';
+    else{W.data=d;W.all=false}
+  }catch(err){W.msg='Could not reach the search service. Check your connection and try again.'}
+  finally{W.busy=false;render()}
+}
+function wsCopy(){
+  const d=W.data;if(!d)return;const res=(d.leads||[]).filter(l=>l.person!==false||W.all);
+  const cell=v=>String(v??'').replace(/[\t\r\n]+/g,' ');
+  const txt=[['Role fit','Name','Title','Company','Snippet','Source link'],...res.map(l=>{const R=roleFit(l.title||(d.skill?'':d.role));return [R?R.rating:'',l.name,l.title||(l.name?'':l.pageTitle),wsCompany(l),l.snippet,l.url]})].map(r=>r.map(cell).join('\t')).join('\n');
+  navigator.clipboard.writeText(txt).then(()=>toast(`Copied ${res.length} row${res.length===1?'':'s'}. Paste into a spreadsheet.`),()=>toast('Could not copy. Your browser blocked the clipboard.'));
 }
 
 function viewCompanies(){
@@ -169,11 +262,15 @@ function bindView(){
   on('#fVer','onchange',e=>{S.fVer=e.target.value;render()});
   on('#fCo','onchange',e=>{S.fCo=e.target.value;render()});
   on('#fPapers','onchange',e=>{S.fPapers=e.target.checked;render()});
+  on('#wsForm','onsubmit',wsSearch);
+  on('#wsAll','onchange',e=>{W.all=e.target.checked;render()});
 }
 document.addEventListener('click',e=>{
-  const t=e.target.closest('[data-tab],[data-act],[data-edit],[data-papers],[data-ver],[data-co],[data-open],[data-editco]');if(!t)return;
+  const t=e.target.closest('[data-tab],[data-act],[data-edit],[data-papers],[data-ver],[data-co],[data-open],[data-editco],[data-lsmode],[data-wsadd]');if(!t)return;
   const d=t.dataset;
   if(d.tab){go(d.tab);return}
+  if(d.lsmode){S.lsMode=d.lsmode;render();return}
+  if(d.wsadd!==undefined){const l=W.data&&W.data.leads[+d.wsadd];if(l)wsAdd([l]);return}
   if(d.co!==undefined){e.preventDefault();S.openCo=d.co;go('companies');return}
   if(d.open){S.openCo=d.open;render();scrollTo(0,0);return}
   if(d.edit){leadModal(d.edit);return}
@@ -186,6 +283,8 @@ document.addEventListener('click',e=>{
   else if(a==='import-leads')pickFile('leads');
   else if(a==='import-cos')pickFile('companies');
   else if(a==='back'){S.openCo=null;render()}
+  else if(a==='ws-add-all'){if(W.data)wsAdd(W.data.leads.filter(l=>l.person!==false))}
+  else if(a==='ws-copy')wsCopy();
   else if(a==='clear'){e.preventDefault();Object.assign(S,{q:'',fSrc:'',fVer:'',fCo:'',fPapers:false});render()}
 });
 function go(tab){S.tab=tab;if(tab!=='companies')S.openCo=null;if(location.hash!=='#'+tab)history.replaceState(null,'','#'+tab);render();scrollTo(0,0)}
