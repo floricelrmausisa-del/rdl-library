@@ -166,7 +166,7 @@ function roleFit(t){
   return {rating,pts,why:why[0].toUpperCase()+why.slice(1)};
 }
 const W={role:'',company:'',scope:'linkedin',busy:false,msg:'',data:null,all:false};
-try{const d=JSON.parse(LS.get('rdl-ls-form')||'null');if(d){W.role=d.role||'';W.company=d.company||'';W.scope=d.scope==='web'?'web':'linkedin'}}catch(e){}
+try{const d=JSON.parse(LS.get('rdl-ls-form')||'null');if(d){W.role=d.role||'';W.company=d.company||'';W.scope=['web','x'].includes(d.scope)?d.scope:'linkedin'}}catch(e){}
 const wsCompany=l=>(l.companyGiven&&W.data&&W.data.company)||l.company||'';
 const inLibrary=url=>{const u=norm(safeUrl(url));return u?leadsArr().find(l=>norm(safeUrl(l.source))===u):null};
 function viewWebSearch(){
@@ -182,14 +182,14 @@ function viewWebSearch(){
   return `<form class="card lsform" id="wsForm" autocomplete="off">
     <label class="f">Lead role keyword<input type="text" id="wsRole" required minlength="2" maxlength="80" placeholder="e.g. VP Engineering or Image Reasoning" value="${esc(W.role)}"></label>
     <label class="f"><span>Company <span style="font-weight:400">· optional</span></span><input type="text" id="wsCo" list="wsCos" maxlength="80" placeholder="Any company, or e.g. Figure AI" value="${esc(W.company)}"><datalist id="wsCos">${cos}</datalist></label>
-    <label class="f">Search in<select id="wsScope"><option value="linkedin"${W.scope==='linkedin'?' selected':''}>LinkedIn profiles</option><option value="web"${W.scope==='web'?' selected':''}>People pages across the web</option></select></label>
+    <label class="f">Search in<select id="wsScope"><option value="linkedin"${W.scope==='linkedin'?' selected':''}>LinkedIn profiles</option><option value="x"${W.scope==='x'?' selected':''}>X (Twitter) profiles</option><option value="web"${W.scope==='web'?' selected':''}>People pages across the web</option></select></label>
     <button class="btn accent" id="wsGo"${W.busy?' disabled':''}>${W.busy?'Searching…':'Search'}</button>
-    <p class="note full" style="margin:0">Without a company, the search looks at AI companies. A skill keyword is searched together with words like researcher and engineer, so you get the people working on it. Results whose title or snippet contains every word of the keyword are listed first.</p>
+    <p class="note full" style="margin:0">Without a company, the search looks at AI companies. A skill keyword is searched together with words like researcher and engineer, so you get the people working on it. Results whose title or snippet contains every word of the keyword are listed first. On X, title and company are read from the person's bio, so check them before adding.</p>
   </form>
   ${W.msg?`<div class="lsmsg" role="status">${esc(W.msg)}</div>`:''}
   <section class="card" style="margin-top:16px" aria-live="polite">
     <div class="lshead"><div><h2>Results ${d?`<span class="muted" style="font:500 14px Inter,sans-serif">· ${people.length} ${people.length===1?'person':'people'}${res.length-people.length?`, ${res.length-people.length} other page${res.length-people.length===1?'':'s'}${W.all?'':' hidden'}`:''}</span>`:''}</h2>
-      <p class="muted" style="margin:4px 0 0;font-size:13px">${d?esc(`Searched ${d.scope==='web'?'people pages across the web':'LinkedIn profiles'} for ${d.skill?'people working on ':''}“${d.role}”${d.company?` at “${d.company}”`:''} on ${new Date(d.searchedAt).toLocaleString()}${d.cached?' (saved result)':''}.${d.level==='plain'?' Plain keyword search (the free Serper plan does not allow search operators), so expect fewer exact matches.':d.level==='site'?' Simplified search (the free Serper plan limits search operators).':''}`):'Run a search to see people here.'}</p></div>
+      <p class="muted" style="margin:4px 0 0;font-size:13px">${d?esc(`Searched ${d.scope==='web'?'people pages across the web':d.scope==='x'?'X (Twitter) profiles':'LinkedIn profiles'} for ${d.skill?'people working on ':''}“${d.role}”${d.company?` at “${d.company}”`:''} on ${new Date(d.searchedAt).toLocaleString()}${d.cached?' (saved result)':''}.${d.level==='plain'?' Plain keyword search (the free Serper plan does not allow search operators), so expect fewer exact matches.':d.level==='site'?' Simplified search (the free Serper plan limits search operators).':''}`):'Run a search to see people here.'}</p></div>
       ${d?`<div class="tools" style="margin:0"><label class="chk" style="padding:6px 10px"><input type="checkbox" id="wsAll"${W.all?' checked':''}>Show pages without a person</label>${S.canWrite&&toAdd?`<button class="btn small" data-act="ws-add-all">Add all ${toAdd} to Leads</button>`:''}<button class="btn small" data-act="ws-copy">Copy for a spreadsheet</button></div>`:''}</div>
     ${d?(rows?`<div class="scroll"><table class="stack lstbl"><thead><tr><th>Role fit</th><th>Name</th><th>Title</th><th>Company</th><th>Snippet</th><th>Source</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`
       :`<div class="empty"><h3>No people found</h3><p>${res.length?`Only ${res.length} page${res.length===1?'':'s'} about the topic. Tick Show pages without a person to see them, or try a job title, a company, or the other search option.`:'Try a broader keyword, drop the company, or switch where to search.'}</p></div>`)
@@ -198,7 +198,7 @@ function viewWebSearch(){
 }
 function viewSearch(){
   const web=S.lsMode!=='library';
-  return `<div class="head"><div><h1>Lead search</h1><p>${web?'Find people to contact with a web search: LinkedIn profiles, or people pages across the web such as The Org and ZoomInfo. Add the ones you want to Leads.':'Search names, titles, companies, profile snippets and paper links in your saved leads.'}</p></div>
+  return `<div class="head"><div><h1>Lead search</h1><p>${web?'Find people to contact with a web search: LinkedIn profiles, X (Twitter) profiles, or people pages across the web such as The Org and ZoomInfo. Add the ones you want to Leads.':'Search names, titles, companies, profile snippets and paper links in your saved leads.'}</p></div>
   <div class="seg" role="tablist" aria-label="Where to search"><button role="tab" data-lsmode="web" aria-selected="${web}">Search the web</button><button role="tab" data-lsmode="library" aria-selected="${!web}">Search my leads</button></div></div>
   ${web?viewWebSearch():viewLibSearch()}`;
 }
@@ -209,7 +209,7 @@ async function wsAdd(list){
 }
 async function wsSearch(e){
   e.preventDefault();
-  W.role=$('#wsRole').value.trim();W.company=$('#wsCo').value.trim();W.scope=$('#wsScope').value==='web'?'web':'linkedin';
+  W.role=$('#wsRole').value.trim();W.company=$('#wsCo').value.trim();W.scope=['web','x'].includes($('#wsScope').value)?$('#wsScope').value:'linkedin';
   if(W.role.length<2){toast('Enter a lead role keyword, for example VP Engineering.');return}
   LS.set('rdl-ls-form',JSON.stringify({role:W.role,company:W.company,scope:W.scope}));
   if(!remote){W.msg='Lead search runs on the signed-in site, where the web search key is kept. Set up the database and team password in Vercel to use it.';render();return}

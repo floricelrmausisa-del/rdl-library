@@ -95,7 +95,7 @@ module.exports = guarded(async (req, res) => {
 
   const body = req.body || {};
   const role = clean(body.role, 80), company = clean(body.company, 80);
-  const scope = body.scope === 'web' ? 'web' : 'linkedin';
+  const scope = ['web', 'x'].includes(body.scope) ? body.scope : 'linkedin';
   if (role.length < 2) return send(res, 400, { error: 'Enter a lead role keyword, for example VP Engineering.' });
 
   const provider = serper ? 'serper' : 'brave';
